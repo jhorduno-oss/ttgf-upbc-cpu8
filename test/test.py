@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 # Pruebas cocotb del CPU de 8 bits UPBC (tt_um_upbc_cpu8)
 
+import os
+
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles
 
 
 def ui(prog=0, run=1, step=0, view=0):
-    """Compone ui_in: [1:0]=programa [2]=run [3]=step [5:4]=vista de uo_out."""
-    return (prog & 3) | ((run & 1) << 2) | ((step & 1) << 3) | ((view & 3) << 4)
+    """Compone ui_in: [1:0],[6]=programa [2]=run [3]=step [5:4]=vista de uo_out."""
+    return (prog & 3) | ((prog >> 2 & 1) << 6) | ((run & 1) << 2) | ((step & 1) << 3) | ((view & 3) << 4)
 
 
 async def start(dut, prog, run=1, data=0, view=0):
@@ -77,3 +79,26 @@ async def test_paso_a_paso(dut):
         dut.ui_in.value = ui(0, 0, 0, 1)
         await ClockCycles(dut.clk, 6)
         assert int(dut.uo_out.value) == k, f"tras {k} pulsos el PC debería ser {k}"
+
+
+# En la simulacion a nivel de compuertas (GATES=yes) las celdas casi no tienen
+# retardo: el anillo oscilaria en tiempo cero y el simulador se quedaria
+# colgado. Esa prueba solo corre en RTL; en silicio se mide con el chip real.
+EN_COMPUERTAS = os.environ.get("GATES", "") == "yes"
+
+
+@cocotb.test(skip=EN_COMPUERTAS)
+async def test_p4_p5_oscilador(dut):
+    dut._log.info("Programas 4 y 5: autoconteo del oscilador en anillo")
+    # En simulacion RTL cada compuerta tarda 0.5 ns: 31 etapas -> periodo ~31 ns.
+    # Ventana = 1 ciclo de reloj (10 us) -> ~322 flancos = 0x0142.
+    await start(dut, 4)
+    await ClockCycles(dut.clk, 60)
+    hi = int(dut.uo_out.value)
+    await start(dut, 5)
+    await ClockCycles(dut.clk, 60)
+    lo = int(dut.uo_out.value)
+    cuenta = (hi << 8) | lo
+    dut._log.info(f"cuenta medida = {cuenta} (hi={hi}, lo={lo})")
+    assert 300 <= cuenta <= 345, f"cuenta fuera de rango: {cuenta}"
+    assert hi == 1, f"byte alto esperado 1, obtuve {hi}"

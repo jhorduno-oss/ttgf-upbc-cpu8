@@ -3,7 +3,7 @@ project:
   title:        "UPBC 8-bit CPU"      # Project title
   author:       "M.Sc. Heriberto Orduño"                # Your name
   discord:      ""                    # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description:  "Educational 8-bit CPU with 64-word ROM, 4 demo programs, single-step mode and debug views"      # One line description of what your project does
+  description:  "Educational 8-bit CPU with 64-word ROM, demo programs, single-step mode and a ring-oscillator self-measurement"      # One line description of what your project does
   language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
   clock_hz:     0       # Clock frequency in Hz (or 0 if not applicable)
 
@@ -29,7 +29,7 @@ pinout:
   ui[3]: "STEP"
   ui[4]: "VIEW0"
   ui[5]: "VIEW1"
-  ui[6]: ""
+  ui[6]: "PROG2"
   ui[7]: ""
 
   # Outputs
