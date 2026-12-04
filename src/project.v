@@ -19,7 +19,12 @@
  */
 
 `default_nettype none
+
+// Timescale only for Icarus RTL simulation. Declaring it for every tool breaks the
+// linter, because the PDK cell models in the GDS flow have no timescale.
+`ifdef __ICARUS__
 `timescale 1ns / 1ps
+`endif
 
 module tt_um_upbc_cpu8 (
     input  wire [7:0] ui_in,    // Dedicated inputs
@@ -216,24 +221,25 @@ endmodule
 //   go (1 clk pulse) -> clear counter -> ring runs for ONE clk period ->
 //   settle -> capture the 16-bit count into lo/hi.  Result ready 3 clocks
 //   after the clock edge that sampled go.
-// Gate delays only exist in RTL simulation (SYNTHESIS is defined by Yosys);
+// Gate delays only exist in Icarus RTL simulation;
 // the real oscillator frequency is set by the silicon.
 // ---------------------------------------------------------------------------
+/* verilator lint_off UNOPTFLAT */
 (* keep_hierarchy *)
 module upbc_inv (input wire a, output wire y);
-`ifdef SYNTHESIS
-  assign y = ~a;
+`ifdef __ICARUS__
+  assign #0.5 y = ~a;   // RTL simulation only: a zero-delay loop would hang the simulator
 `else
-  assign #0.5 y = ~a;
+  assign y = ~a;
 `endif
 endmodule
 
 (* keep_hierarchy *)
 module upbc_nand2 (input wire a, input wire b, output wire y);
-`ifdef SYNTHESIS
-  assign y = ~(a & b);
-`else
+`ifdef __ICARUS__
   assign #0.5 y = ~(a & b);
+`else
+  assign y = ~(a & b);
 `endif
 endmodule
 
@@ -253,25 +259,32 @@ module upbc_ring #(parameter N = 31) (
   assign ring_out = n[N-1];
 endmodule
 
+/* verilator lint_on UNOPTFLAT */
+
+// Toggle flip-flop with asynchronous clear (one instance per counter bit).
+module upbc_tff (
+    input  wire clk,
+    input  wire clr_n,
+    output reg  q
+);
+  always @(posedge clk or negedge clr_n)
+    if (!clr_n) q <= 1'b0;
+    else        q <= ~q;
+endmodule
+
 // Asynchronous (ripple) binary counter clocked by the ring, cleared by clr_n.
 module upbc_ripple #(parameter W = 16) (
     input  wire         clk_in,
     input  wire         clr_n,
     output wire [W-1:0] q
 );
-  reg [W-1:0] r;
-  always @(posedge clk_in or negedge clr_n)
-    if (!clr_n) r[0] <= 1'b0;
-    else        r[0] <= ~r[0];
+  upbc_tff u_bit0 (.clk(clk_in), .clr_n(clr_n), .q(q[0]));
   genvar k;
   generate
     for (k = 1; k < W; k = k + 1) begin : g_bit
-      always @(negedge r[k-1] or negedge clr_n)
-        if (!clr_n) r[k] <= 1'b0;
-        else        r[k] <= ~r[k];
+      upbc_tff u_bit (.clk(~q[k-1]), .clr_n(clr_n), .q(q[k]));
     end
   endgenerate
-  assign q = r;
 endmodule
 
 module upbc_meas (
@@ -281,7 +294,7 @@ module upbc_meas (
     output reg  [7:0] lo,
     output reg  [7:0] hi
 );
-  reg [3:0] st;      // st[0]=clear st[1]=count st[2]=settle (then capture)
+  reg [2:0] st;      // st[0]=clear st[1]=count st[2]=settle (then capture)
   reg       en_q;    // ring enable (high for exactly one clock period)
   reg       clr_q;   // active-low counter clear
   wire [15:0] cnt;
@@ -292,13 +305,13 @@ module upbc_meas (
 
   always @(posedge clk) begin
     if (!rst_n) begin
-      st    <= 4'b0000;
+      st    <= 3'b000;
       en_q  <= 1'b0;
       clr_q <= 1'b0;     // counter is cleared while in reset
       lo    <= 8'd0;
       hi    <= 8'd0;
     end else begin
-      st    <= {st[2:0], go};
+      st    <= {st[1:0], go};
       clr_q <= ~go;
       en_q  <= st[0];
       if (st[2]) begin
