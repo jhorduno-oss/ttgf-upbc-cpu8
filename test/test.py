@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Pruebas cocotb del CPU de 8 bits UPBC (tt_um_upbc_cpu8)
 
+import os
+
 import cocotb
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles
@@ -79,7 +81,13 @@ async def test_paso_a_paso(dut):
         assert int(dut.uo_out.value) == k, f"tras {k} pulsos el PC debería ser {k}"
 
 
-@cocotb.test()
+# En la simulacion a nivel de compuertas (GATES=yes) las celdas casi no tienen
+# retardo: el anillo oscilaria en tiempo cero y el simulador se quedaria
+# colgado. Esa prueba solo corre en RTL; en silicio se mide con el chip real.
+EN_COMPUERTAS = os.environ.get("GATES", "") == "yes"
+
+
+@cocotb.test(skip=EN_COMPUERTAS)
 async def test_p4_p5_oscilador(dut):
     dut._log.info("Programas 4 y 5: autoconteo del oscilador en anillo")
     # En simulacion RTL cada compuerta tarda 0.5 ns: 31 etapas -> periodo ~31 ns.
